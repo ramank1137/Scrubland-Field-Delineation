@@ -1252,10 +1252,18 @@ def store_emb_and_generate_LULC(AEZ_no):
             cropland_image = get_cropland_prediction(currStartDate, currEndDate, roi_boundary)
             tree_image = cropland_image.where(cropland_image.select('predicted_label').eq(5), 12)
             combined_img = combined_img.where(combined_img.select('predicted_label').eq(12), tree_image)
-            final_lulc_img = combined_img.where(
+            crop_label_img = combined_img.where(
                                 combined_img.select('predicted_label').eq(5),
                                 cropping_frequency_img.select('predicted_label')
-                            ).addBands(cropping_frequency_img.select('predicted_cluster'))
+                            )
+            # Farm pixels (5) where the NDVI time series is masked have no cropping-frequency
+            # class, so the where() above leaves them at 5. Fall back to single crop (8), and give
+            # them cluster 8 like every other crop pixel (label == cluster for crops). The cluster
+            # band is masked there and where() cannot fill masked pixels, hence blend().
+            no_freq = crop_label_img.select('predicted_label').eq(5)
+            cluster_img = cropping_frequency_img.select('predicted_cluster').blend(
+                                ee.Image.constant(8).rename('predicted_cluster').updateMask(no_freq))
+            final_lulc_img = crop_label_img.where(no_freq, 8).addBands(cluster_img)
 
             final_output_filename = curr_filename+'_LULCmap_'+str(scale)+'m'
             final_output_assetid = 'projects/ee-raman/assets/LULC_Version2_Outputs_NewHierarchy/'+final_output_filename
